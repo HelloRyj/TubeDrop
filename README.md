@@ -2,7 +2,27 @@
 
 粘贴 YouTube 或抖音链接，保存视频、音频或整组抖音图片。可在 macOS 终端直接运行 `tubedrop`，也可使用 macOS 和 Windows 桌面版。两种方式共用识别与下载逻辑，均不设置下载速度上限。
 
-## 下载安装
+## macOS 命令行版一键安装
+
+适用于 **Apple Silicon Mac，macOS 14 及以上**。打开“终端”，复制下面一整行并按回车。无需管理员密码、Homebrew 或桌面版。
+
+```bash
+(installer=$(curl -qfsSL https://raw.githubusercontent.com/HelloRyj/TubeDrop/main/install.sh) && /bin/bash -c "$installer") && export PATH="$HOME/.local/bin:$PATH"
+```
+
+看到 `TubeDrop CLI 2.0.1 已就绪` 后，在当前终端就能用。先复制一条作品链接或整段分享文案，再运行下面的命令。
+
+```bash
+tubedrop -c
+```
+
+[查看安装脚本](install.sh) · [常用命令](#常用命令) · [手动安装](#手动安装命令行版)
+
+脚本从本项目的 GitHub Releases 下载 CLI 安装包，核对 SHA256 并试运行，再安装到 `~/.local/libexec/tubedrop`。命令入口为 `~/.local/bin/tubedrop`。同版本重复运行会跳过安装包下载。
+
+若终端还找不到这个入口，脚本会在 zsh 的 `.zshrc` 或 Bash 的登录配置中追加一行 PATH 设置，已有配置会保留。当前终端会优先使用用户目录下的版本。
+
+## 下载安装包
 
 | 版本 | 系统要求 | 安装包 |
 | --- | --- | --- |
@@ -16,6 +36,10 @@
 
 ## macOS 终端命令
 
+### 手动安装命令行版
+
+已用上方命令安装的用户可直接跳到[常用命令](#常用命令)。如需将命令安装到 `/usr/local/bin`，请按下面的步骤手动安装 PKG。
+
 1. 下载上表的 **CLI 安装包** 和 **命令行版 SHA256**。两份文件都放在“下载”目录时，可在终端运行以下命令校验安装包。
 
    ```bash
@@ -23,12 +47,11 @@
    shasum -a 256 -c TubeDrop-CLI-2.0.1-SHA256.txt
    ```
 
-2. 确认输出为 `TubeDrop-CLI-2.0.1-macOS-arm64.pkg: OK` 后，双击该 PKG，按提示安装。打开新终端运行 `tubedrop --version`，应显示 `TubeDrop CLI 2.0.1`。
-3. 复制一个作品链接或整段分享文案，在终端运行 `tubedrop -c`。也可以先运行 `tubedrop`，再粘贴文案并按回车。
-
-默认保存到 `~/Downloads`。视频使用最高可用画质的 MP4，抖音图集保存全部原格式图片。按 Ctrl+C 取消当前任务。
+2. 确认输出为 `TubeDrop-CLI-2.0.1-macOS-arm64.pkg: OK` 后，双击该 PKG，按提示安装。打开新终端运行 `/usr/local/bin/tubedrop --version`，应显示 `TubeDrop CLI 2.0.1`。
 
 ### 常用命令
+
+运行 `tubedrop` 后粘贴链接并按回车，或复制链接后运行 `tubedrop -c`。默认保存到 `~/Downloads`。视频使用最高可用画质的 MP4，抖音图集保存全部原格式图片。按 Ctrl+C 取消当前任务。
 
 | 用途 | 命令 |
 | --- | --- |
@@ -55,7 +78,7 @@ pbpaste | tubedrop --info --json
 
 ### 找不到命令或版本不对
 
-PKG 将命令安装到 `/usr/local/bin/tubedrop`，运行组件放在 `/usr/local/libexec/tubedrop`。运行 `command -v tubedrop` 检查当前路径。如果终端找不到命令或仍使用 `~/.local/bin/tubedrop` 中的旧版本，可用 `/usr/local/bin/tubedrop --version` 直接检查刚安装的版本。
+运行 `command -v tubedrop` 检查当前路径。使用一键安装时可运行 `~/.local/bin/tubedrop --version`，手动安装 PKG 时可运行 `/usr/local/bin/tubedrop --version`。如果两者都已安装，终端会使用 PATH 中排在前面的版本。
 
 ## 桌面版安装和使用
 
