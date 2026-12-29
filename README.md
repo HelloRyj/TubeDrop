@@ -4,6 +4,27 @@
 
 从 2.0.0 起已移除 TikTok 链接识别和下载。升级不影响已下载文件和保存目录。
 
+## macOS 终端命令
+
+在终端输入 `tubedrop`，粘贴链接或包含一个链接的分享文案，按回车即可下载。已复制链接时直接运行 `tubedrop -c`。视频默认保存为最高可用画质的 MP4，图集默认保存全部原图，目标目录为 `~/Downloads`。下载时可按 Ctrl+C 取消。
+
+| 用途 | 命令 |
+| --- | --- |
+| 直接传入链接或分享文案 | `tubedrop '链接或分享文案'` |
+| 使用剪贴板并另存为 MP3 | `tubedrop -c -f mp3` |
+| 保存 FLAC | `tubedrop -f flac '链接'` |
+| 限制最高画质并指定目录 | `tubedrop --height 1080 -o ~/Movies '链接'` |
+| 将抖音图集保存为 PNG | `tubedrop -c -f png` |
+| 只识别作品 | `tubedrop --info '链接'` |
+| 通过管道输出作品信息 | `pbpaste \| tubedrop --info --json` |
+| 查看全部选项 | `tubedrop --help` |
+
+链接中有 `?`、`&` 等特殊字符时请保留引号。命令行接受 `auto`、`mp4`、`mp3`、`flac`、`original`、`jpg`、`png`、`webp`。用 `-o` 指定的目录会自动创建。可用 `--proxy` 指定本次请求的代理。程序只在指定 `-c` 时主动读取剪贴板。
+
+下载成功后，标准输出只包含最终文件或图集目录的绝对路径。进度和重试提示写入标准错误。使用 `--json` 时，任务结果输出单个 JSON 对象，`type` 为 `metadata`、`complete` 或 `error`。退出码 0 表示成功，1 表示操作失败，2 表示参数错误或输入为空，130 表示用户取消。
+
+命令行和桌面版分别安装。Apple Silicon Mac 可使用 `TubeDrop-CLI-2.0.1-macOS-arm64.pkg`，命令位于 `/usr/local/bin/tubedrop`，运行组件位于 `/usr/local/libexec/tubedrop`。安装包内含运行环境、Node 和 FFmpeg。无需先启动桌面版。已安装到用户目录的版本可直接用 `~/.local/bin/tubedrop`，运行 `command -v tubedrop` 可检查当前使用的路径。
+
 ## 安装和使用
 
 本地构建的安装包位于项目目录的上一级。公开版本见 [GitHub Releases](https://github.com/HelloRyj/TubeDrop/releases)，请根据系统选择 PKG 或 EXE，并用相同版本的 SHA256 文件校验。Source code 压缩包用于开发。
@@ -85,6 +106,13 @@ macOS 构建（对应架构的 Mac）：
 
 ```bash
 python build.py
+```
+
+macOS 只构建命令行及其独立 PKG 时，运行以下命令。构建输出在 `build/cli/dist/tubedrop/` 内，使用时需保留整个目录。
+
+```bash
+python build.py --cli
+build/cli/dist/tubedrop/tubedrop --help
 ```
 
 Windows 安装器可在 Mac、Linux 或 Windows 上编译。先安装 [NSIS / makensis](https://nsis.sourceforge.io/Download)（Mac 可用 `brew install makensis`），然后下载清单锁定的官方 Windows 组件：

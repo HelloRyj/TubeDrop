@@ -14,6 +14,7 @@ import pytest
 from worker import run
 
 
+@pytest.mark.parametrize('entry', ['worker'] + (['cli'] if sys.platform == 'darwin' else []))
 @pytest.mark.parametrize(('url', 'video_id', 'extractor'), [
     ('https://youtu.be/BaW_jenozKc', 'BaW_jenozKc', 'Youtube'),
     ('https://www.douyin.com/video/6961737553342991651', '6961737553342991651', 'Douyin'),
@@ -23,7 +24,7 @@ from worker import run
     ('flac', 'aac', 'm4a'), ('flac', 'libopus', 'opus'),
 ])
 def test_real_download_merge_and_final_file(tmp_path, monkeypatch, capsys, url, video_id, extractor,
-                                          output_format, source_codec, source_ext):
+                                          output_format, source_codec, source_ext, entry):
     media = tmp_path / 'media'
     media.mkdir()
     destination = tmp_path / 'saved'
@@ -72,13 +73,20 @@ def test_real_download_merge_and_final_file(tmp_path, monkeypatch, capsys, url, 
         # 测试进程不加入 job，实际后台子进程由专门的 Windows 取消测试覆盖。
         monkeypatch.setattr('winjob.assign_worker_job', lambda: None)
     try:
-        code = run(['download', url, '--folder', str(destination), '--output-format', output_format])
+        if entry == 'cli':
+            from cli import main
+            flags = [] if output_format == 'mp4' else ['-f', output_format]
+            code = main([url, '-o', str(destination), '--json', *flags])
+        else:
+            code = run(['download', url, '--folder', str(destination), '--output-format', output_format])
     finally:
         server.shutdown()
         server.server_close()
         thread.join()
     events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert code == 0, events
+    if entry == 'cli':
+        assert len(events) == 1, '命令行的标准输出只能包含最终 JSON'
     assert events[-1]['type'] == 'complete'
     from pathlib import Path
     final = Path(events[-1]['path'])

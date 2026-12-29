@@ -1,4 +1,4 @@
-"""独立下载进程：stdout 只输出 JSON Lines，供 Qt 界面读取。"""
+"""桌面进程和命令行共用的作品解析、下载与转换逻辑。"""
 from __future__ import annotations
 
 import argparse
@@ -36,6 +36,9 @@ def emit(event_type: str, **data) -> None:
 
 
 class QuietLogger:
+    def __init__(self, silent=False):
+        self.silent = silent
+
     def debug(self, message):
         pass
 
@@ -43,13 +46,13 @@ class QuietLogger:
         pass
 
     def warning(self, message):
-        print(message, file=sys.stderr, flush=True)
+        if not self.silent:
+            print(message, file=sys.stderr, flush=True)
 
-    def error(self, message):
-        print(message, file=sys.stderr, flush=True)
+    error = warning
 
 
-def resolve_video_url(url: str, proxy: str = '', fetch=None) -> str:
+def resolve_video_url(url: str, proxy: str = '', fetch=None, *, report=emit) -> str:
     url = normalize_url(url)
     if proxy:
         parts = urlsplit(proxy)
@@ -83,7 +86,7 @@ def resolve_video_url(url: str, proxy: str = '', fetch=None) -> str:
             except requests.exceptions.RequestException as error:
                 if retries >= 2 or not is_transient(error):
                     raise
-                time.sleep(retry_delay(retries, emit))
+                time.sleep(retry_delay(retries, report))
                 retries += 1
         try:
             destination = normalize_url(urljoin(url, location))
@@ -153,11 +156,11 @@ def original_video_formats(info: dict, platform: str) -> dict:
     return result
 
 
-def extract_video_info(ydl, url: str, proxy: str = '') -> dict:
+def extract_video_info(ydl, url: str, proxy: str = '', report=emit) -> dict:
     from yt_dlp.utils import DownloadError
     platform = platform_name(url)
     if platform == '抖音' and '/note/' in url:
-        return extract_share_video(url, proxy, emit)
+        return extract_share_video(url, proxy, report)
     try:
         raw = ydl.extract_info(url, download=False, process=False)
         info = original_video_formats(raw, platform)
@@ -165,17 +168,17 @@ def extract_video_info(ydl, url: str, proxy: str = '') -> dict:
         if platform != '抖音':
             raise
         # 旧详情接口失效时改用公开分享页，继续复用原有下载及格式转换。
-        raw = extract_share_video(url, proxy, emit)
+        raw = extract_share_video(url, proxy, report)
         if raw.get('media_type') == 'images':
             return raw
         info = original_video_formats(raw, platform)
     return ydl.process_ie_result(info, download=False)
 
 
-def base_options(proxy: str = '') -> dict:
-    delay = partial(retry_delay, emit=emit)
+def base_options(proxy: str = '', report=None, silent=False) -> dict:
+    delay = partial(retry_delay, emit=report or emit)
     options = {
-        'quiet': True, 'no_warnings': False, 'logger': QuietLogger(),
+        'quiet': True, 'no_warnings': False, 'logger': QuietLogger(silent),
         'noplaylist': True, 'socket_timeout': 20, 'retries': 3,
         'continuedl': True, 'fragment_retries': 3, 'skip_unavailable_fragments': False,
         'retry_sleep_functions': {'http': delay, 'fragment': delay, 'extractor': delay},
@@ -236,44 +239,52 @@ def run(argv: list[str]) -> int:
     parser.add_argument('--height', type=int)
     parser.add_argument('--output-format', choices=['mp4', 'mp3', 'flac', *sorted(IMAGE_FORMATS)], default='mp4')
     parser.add_argument('--proxy', default='')
-    args = parser.parse_args(argv)
+    return execute(parser.parse_args(argv), emit)
+
+
+def execute(args: argparse.Namespace, report, *, terminal=False) -> int:
+    """命令行保留前台进程组，桌面 worker 由 run 单独控制取消。"""
     platform = '视频平台'
     try:
-        url = resolve_video_url(args.url, args.proxy)
+        url = resolve_video_url(args.url, args.proxy, report=report)
         platform = platform_name(url)
         import yt_dlp
         from yt_dlp.postprocessor import PostProcessor
 
-        options = base_options(args.proxy)
+        options = base_options(args.proxy, report, terminal)
         if args.action == 'identify':
             with yt_dlp.YoutubeDL(options) as ydl:
-                info = extract_video_info(ydl, url, args.proxy)
+                info = extract_video_info(ydl, url, args.proxy, report)
             summary = video_summary(info)
             summary.update(platform=platform, url=url)
             if not summary['has_video'] and not summary['has_audio'] and not summary['image_count']:
                 raise ValueError('未找到可下载的音视频，请稍后重试。')
-            emit('metadata', video=summary)
+            report('metadata', video=summary)
             return 0
 
         folder = Path(args.folder).expanduser().resolve()
-        if not args.folder or not folder.is_dir():
+        if terminal:
+            folder.mkdir(parents=True, exist_ok=True)
+        elif not args.folder or not folder.is_dir():
             raise ValueError('请选择存在的保存目录。')
-        if args.output_format not in IMAGE_FORMATS:
-            options.update(download_options(folder, args.height, args.output_format, platform))
+        # 自动模式先按视频选择播放流，若解析出图集则用同一份元数据保存原图。
+        output_format = 'mp4' if args.output_format == 'auto' else args.output_format
+        if output_format not in IMAGE_FORMATS:
+            options.update(download_options(folder, args.height, output_format, platform))
         last_update = 0.0
 
         def progress(data):
             nonlocal last_update
             now = time.monotonic()
             if data['status'] == 'finished':
-                emit('progress', phase='processing', percent=None)
+                report('progress', phase='processing', percent=None)
             elif data['status'] == 'downloading' and now - last_update >= 0.2:
                 total = data.get('total_bytes') or data.get('total_bytes_estimate')
                 downloaded = data.get('downloaded_bytes') or 0
-                emit('progress', phase='downloading',
-                     percent=min(99, downloaded / total * 100) if total else None,
-                     speed=data.get('speed'), eta=data.get('eta'),
-                     downloaded=downloaded, total=total)
+                report('progress', phase='downloading',
+                       percent=min(99, downloaded / total * 100) if total else None,
+                       speed=data.get('speed'), eta=data.get('eta'),
+                       downloaded=downloaded, total=total)
                 last_update = now
 
         final_paths = []
@@ -286,38 +297,40 @@ def run(argv: list[str]) -> int:
         options['progress_hooks'] = [progress]
         # 再次解析以刷新临时下载地址；先拒绝直播，再允许写入。
         with yt_dlp.YoutubeDL(options) as ydl:
-            info = extract_video_info(ydl, url, args.proxy)
+            info = extract_video_info(ydl, url, args.proxy, report)
             summary = video_summary(info)
-            if args.output_format in IMAGE_FORMATS:
+            if args.output_format == 'auto' and summary['image_count']:
+                output_format = 'original'
+            if output_format in IMAGE_FORMATS:
                 if not summary['image_count']:
                     raise ValueError('此作品不是图集，请选择视频或音频格式。')
-                result = download_gallery(info, folder, args.output_format, args.proxy, emit)
-                emit('complete', **result)
+                result = download_gallery(info, folder, output_format, args.proxy, report)
+                report('complete', **result)
                 return 0
-            if summary['image_count'] and args.output_format == 'mp4':
+            if summary['image_count'] and output_format == 'mp4':
                 raise ValueError('此作品是图集，请选择图片格式或可用的配乐格式。')
             if summary['image_count']:
                 # 图集的音频明确是配乐，允许使用其独立音频流。
-                ydl.params['format'] = download_options(folder, None, args.output_format, 'YouTube')['format']
+                ydl.params['format'] = download_options(folder, None, output_format, 'YouTube')['format']
                 ydl.format_selector = ydl.build_format_selector(ydl.params['format'])
                 info = ydl.process_ie_result(info, download=False)
-            if args.output_format in {'mp3', 'flac'} and not summary['has_audio']:
+            if output_format in {'mp3', 'flac'} and not summary['has_audio']:
                 raise ValueError('此视频没有可下载的音轨，请选择 MP4 或尝试其他视频。')
-            if args.output_format == 'mp4' and not summary['has_video']:
+            if output_format == 'mp4' and not summary['has_video']:
                 raise ValueError('此链接仅有音频，请选择 MP3。')
-            if args.output_format == 'flac' and re.fullmatch(r'pcm_[su]32(?:le|be)?', info.get('acodec') or ''):
+            if output_format == 'flac' and re.fullmatch(r'pcm_[su]32(?:le|be)?', info.get('acodec') or ''):
                 # 仅原始 PCM32 需要扩展位深；AAC/Opus 使用常规 FLAC，兼容更多播放器。
                 ydl.params['postprocessor_args'] = {'extractaudio+ffmpeg_o': ['-strict', 'experimental']}
             ydl.add_post_processor(FinalFile(), when='after_move')
             ydl.process_ie_result(info, download=True)
         if not final_paths or not all(p.is_file() and p.stat().st_size > 0 and p.is_relative_to(folder)
-                                      and p.suffix.lower() == '.' + args.output_format for p in final_paths):
+                                      and p.suffix.lower() == '.' + output_format for p in final_paths):
             raise RuntimeError('下载未生成完整文件，请重试。')
-        emit('complete', path=str(final_paths[-1]), output_format=args.output_format,
-             source_lossless=lossless_codec(info.get('acodec')))
+        report('complete', path=str(final_paths[-1]), output_format=output_format,
+               source_lossless=lossless_codec(info.get('acodec')))
         return 0
     except Exception as error:
-        emit('error', message=human_error(str(error), platform))
+        report('error', message=human_error(str(error), platform))
         return 1
 
 

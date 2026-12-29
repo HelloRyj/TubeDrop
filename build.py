@@ -1,4 +1,5 @@
-"""构建当前 Mac 架构的独立 .app，捆绑下载和合并依赖。"""
+"""构建当前 Mac 架构的桌面应用或独立命令行安装包。"""
+import argparse
 import platform
 import plistlib
 import shutil
@@ -64,33 +65,55 @@ def make_icon(root):
     subprocess.run(['iconutil', '-c', 'icns', str(iconset), '-o', str(root / 'icon.icns')], check=True)
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--cli', action='store_true', help='只构建 macOS 终端命令和对应 PKG')
+    cli = parser.parse_args(argv).cli
     root = Path(__file__).resolve().parent
     if sys.platform != 'darwin':
         raise SystemExit('此构建脚本用于 macOS。其他平台可从源码运行。')
     node = runtime_path('node')
     if not node:
         raise SystemExit('构建需要 Node.js 22+，用于捆绑 YouTube 解析运行环境。')
-    make_icon(root)
+    architecture = 'arm64' if platform.machine() == 'arm64' else 'x86_64'
+    build = root / 'build'
+    if cli:
+        build = build / 'cli'
+        target = ['--console', '--name', 'tubedrop']
+    else:
+        make_icon(root)
+        target = ['--windowed', '--name', 'TubeDrop', '--osx-bundle-identifier', 'local.tubedrop.desktop',
+                  '--icon', str(root / 'icon.icns'), '--add-data', f'{root / "icon.png"}:.']
     command = [
-        sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--windowed',
-        '--name', 'TubeDrop', '--osx-bundle-identifier', 'local.tubedrop.desktop',
-        '--target-architecture', 'arm64' if platform.machine() == 'arm64' else 'x86_64',
-        '--icon', str(root / 'icon.icns'), '--add-data', f'{root / "icon.png"}:.',
+        sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', *target,
+        '--target-architecture', architecture,
         '--add-binary', f'{Path(node).resolve()}:bin',
         '--collect-all', 'yt_dlp', '--collect-all', 'yt_dlp_ejs',
         '--collect-all', 'imageio_ffmpeg', '--collect-all', 'certifi',
         '--collect-all', 'curl_cffi',
         '--copy-metadata', 'yt-dlp', '--copy-metadata', 'requests',
-        '--distpath', str(root / 'build' / 'dist'), '--workpath', str(root / 'build' / 'temp'),
-        '--specpath', str(root / 'build'),
+        '--distpath', str(build / 'dist'), '--workpath', str(build / 'temp'),
+        '--specpath', str(build),
     ]
     # 部分 Python 发行版在创建 SSLContext 时从 ssl.py 同目录读取证书拒绝列表。
     policy = Path(ssl.__file__).with_name('codex-rejected-cas.pem')
     if policy.is_file():
         command.extend(['--add-data', f'{policy}:.'])
-    command.append(str(root / 'app.py'))
+    command.append(str(root / ('cli.py' if cli else 'app.py')))
     subprocess.run(command, cwd=root, check=True)
+    if cli:
+        # 入口用相对链接，安装到用户目录和 /usr/local 时共享同一套布局。
+        package = root.parent / f'TubeDrop-CLI-{VERSION}-macOS-{architecture}.pkg'
+        with tempfile.TemporaryDirectory(prefix='pkg-root-', dir=build) as payload:
+            prefix = Path(payload) / 'usr/local'
+            shutil.copytree(build / 'dist/tubedrop', prefix / 'libexec/tubedrop', symlinks=True)
+            (prefix / 'bin').mkdir()
+            (prefix / 'bin/tubedrop').symlink_to('../libexec/tubedrop/tubedrop')
+            subprocess.run(['pkgbuild', '--root', payload, '--install-location', '/',
+                            '--identifier', 'local.tubedrop.cli', '--version', VERSION, str(package)],
+                           check=True)
+        print(f'命令行安装包已生成：{package}')
+        return
     info_path = root / 'build' / 'dist' / 'TubeDrop.app' / 'Contents' / 'Info.plist'
     with info_path.open('rb') as file:
         info = plistlib.load(file)
@@ -99,7 +122,6 @@ def main():
         plistlib.dump(info, file)
     subprocess.run(['codesign', '--force', '--deep', '--sign', '-', str(info_path.parents[1])], check=True)
     install_bundle(root)
-    architecture = 'arm64' if platform.machine() == 'arm64' else 'x86_64'
     package = root.parent / f'TubeDrop-{VERSION}-macOS-{architecture}.pkg'
     payload = Path(tempfile.mkdtemp(prefix='pkg-root-', dir=root / 'build'))
     shutil.copytree(root.parent / 'TubeDrop.app', payload / 'Applications' / 'TubeDrop.app',
