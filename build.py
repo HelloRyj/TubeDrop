@@ -2,6 +2,7 @@
 import platform
 import plistlib
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -82,8 +83,13 @@ def main():
         '--collect-all', 'curl_cffi',
         '--copy-metadata', 'yt-dlp', '--copy-metadata', 'requests',
         '--distpath', str(root / 'build' / 'dist'), '--workpath', str(root / 'build' / 'temp'),
-        '--specpath', str(root / 'build'), str(root / 'app.py'),
+        '--specpath', str(root / 'build'),
     ]
+    # 部分 Python 发行版在创建 SSLContext 时从 ssl.py 同目录读取证书拒绝列表。
+    policy = Path(ssl.__file__).with_name('codex-rejected-cas.pem')
+    if policy.is_file():
+        command.extend(['--add-data', f'{policy}:.'])
+    command.append(str(root / 'app.py'))
     subprocess.run(command, cwd=root, check=True)
     info_path = root / 'build' / 'dist' / 'TubeDrop.app' / 'Contents' / 'Info.plist'
     with info_path.open('rb') as file:
