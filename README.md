@@ -4,23 +4,31 @@
 
 ## macOS 命令行版一键安装
 
-适用于 **Apple Silicon Mac，macOS 14 及以上**。打开“终端”，复制下面一整行并按回车。无需管理员密码、Homebrew 或桌面版。
+适用于 **Apple Silicon Mac，macOS 14 及以上**。已安装 [Homebrew](https://brew.sh/zh-cn/) 的用户首次只需运行一条命令。
 
 ```bash
-(installer=$(curl -qfsSL https://raw.githubusercontent.com/HelloRyj/TubeDrop/main/install.sh) && /bin/bash -c "$installer") && export PATH="$HOME/.local/bin:$PATH"
+brew install helloryj/tap/tubedrop
 ```
 
-看到 `TubeDrop CLI 2.0.1 已就绪` 后，在当前终端就能用。先复制一条作品链接或整段分享文案，再运行下面的命令。
+这条命令会自动添加 [TubeDrop 安装源](https://github.com/HelloRyj/homebrew-tap)、校验安装包并安装命令行版。无需另装桌面版、Python 或 FFmpeg。
+
+**已添加安装源并信任 TubeDrop** 的 Mac 可直接用短命令。
 
 ```bash
-tubedrop -c
+brew install tubedrop
 ```
 
-[查看安装脚本](install.sh) · [常用命令](#常用命令) · [手动安装](#手动安装命令行版)
+安装后复制一条作品链接或整段分享文案，运行 `tubedrop -c` 即可下载。
 
-脚本从本项目的 GitHub Releases 下载 CLI 安装包，核对 SHA256 并试运行，再安装到 `~/.local/libexec/tubedrop`。命令入口为 `~/.local/bin/tubedrop`。同版本重复运行会跳过安装包下载。
+| 操作 | 命令 |
+| --- | --- |
+| 查看版本 | `tubedrop --version` |
+| 更新命令行版 | `brew upgrade tubedrop` |
+| 卸载 Homebrew 版 | `brew uninstall tubedrop` |
 
-若终端还找不到这个入口，脚本会在 zsh 的 `.zshrc` 或 Bash 的登录配置中追加一行 PATH 设置，已有配置会保留。当前终端会优先使用用户目录下的版本。
+卸载后重装，或遇到安装源未受信任的提示时，请使用上方带 `helloryj/tap/` 的完整命令。[Homebrew 安装源信任说明](https://docs.brew.sh/Tap-Trust)
+
+[常用命令](#常用命令) · [不用 Homebrew 安装](#不用-homebrew-安装) · [检查命令路径](#找不到命令或版本不对)
 
 ## 下载安装包
 
@@ -35,6 +43,23 @@ tubedrop -c
 命令行版和桌面版可独立安装，也可同时使用。安装包已包含运行环境、Node 和 FFmpeg。Mac 安装包未经 Apple 公证，Windows 安装包未经商业代码签名，系统可能提示无法验证发布者。请核对来源和校验值后再安装。
 
 ## macOS 终端命令
+
+### 不用 Homebrew 安装
+
+可直接下载上表的 CLI 安装包，或展开下方说明，使用脚本安装到当前用户目录。任选一种即可。
+
+<details>
+<summary>使用安装脚本，无需管理员密码</summary>
+
+```bash
+(installer=$(curl -qfsSL https://raw.githubusercontent.com/HelloRyj/TubeDrop/main/install.sh) && /bin/bash -c "$installer") && export PATH="$HOME/.local/bin:$PATH"
+```
+
+[安装脚本](install.sh) 从 GitHub Releases 下载 CLI 安装包，核对 SHA256 并试运行，再安装到 `~/.local/libexec/tubedrop`。命令入口为 `~/.local/bin/tubedrop`。同版本重复运行会跳过安装包下载。
+
+若终端找不到这个入口，脚本会在 zsh 的 `.zshrc` 或 Bash 的登录配置中追加一行 PATH 设置，保留已有配置。
+
+</details>
 
 ### 手动安装命令行版
 
@@ -78,7 +103,13 @@ pbpaste | tubedrop --info --json
 
 ### 找不到命令或版本不对
 
-运行 `command -v tubedrop` 检查当前路径。使用一键安装时可运行 `~/.local/bin/tubedrop --version`，手动安装 PKG 时可运行 `/usr/local/bin/tubedrop --version`。如果两者都已安装，终端会使用 PATH 中排在前面的版本。
+运行 `type -a tubedrop` 查看所有已安装的命令路径。终端优先使用排在前面的版本。如果用 Homebrew 升级后版本没有变化，可以对照下表检查。各安装方式独立更新。
+
+| 安装方式 | 单独检查版本 |
+| --- | --- |
+| Homebrew | `"$(brew --prefix)/bin/tubedrop" --version` |
+| 用户目录安装脚本 | `~/.local/bin/tubedrop --version` |
+| 手动安装 PKG | `/usr/local/bin/tubedrop --version` |
 
 ## 桌面版安装和使用
 
