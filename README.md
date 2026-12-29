@@ -1,12 +1,34 @@
 # TubeDrop 2.0.1
 
-简约 iOS 风格的 YouTube / 抖音 桌面下载工具。粘贴链接，自动识别视频或抖音图文，选择格式和目录后保存。视频支持 MP4，音频支持 MP3 / FLAC，抖音图片支持原格式 / JPG / PNG / WebP。视频下载不设置速度上限或人为等待。
+粘贴 YouTube 或抖音链接，保存视频、音频或整组抖音图片。可在 macOS 终端直接运行 `tubedrop`，也可使用 macOS 和 Windows 桌面版。两种方式共用识别与下载逻辑，均不设置下载速度上限。
 
-从 2.0.0 起已移除 TikTok 链接识别和下载。升级不影响已下载文件和保存目录。
+## 下载安装
+
+| 版本 | 系统要求 | 安装包 |
+| --- | --- | --- |
+| **macOS 命令行版** | Apple Silicon，macOS 14 及以上 | [下载 CLI 安装包（PKG）](https://github.com/HelloRyj/TubeDrop/releases/download/v2.0.1/TubeDrop-CLI-2.0.1-macOS-arm64.pkg) |
+| macOS 桌面版 | Apple Silicon，macOS 14 及以上 | [下载安装包（PKG）](https://github.com/HelloRyj/TubeDrop/releases/download/v2.0.1/TubeDrop-2.0.1-macOS-arm64.pkg) · [下载应用（ZIP）](https://github.com/HelloRyj/TubeDrop/releases/download/v2.0.1/TubeDrop-Mac.zip) |
+| Windows 桌面版 | Windows 10 / 11 x64 | [下载安装包（EXE）](https://github.com/HelloRyj/TubeDrop/releases/download/v2.0.1/TubeDrop-2.0.1-Windows-x64-Setup.exe) |
+
+[2.0.1 发布说明](https://github.com/HelloRyj/TubeDrop/releases/tag/v2.0.1) · [命令行版 SHA256](https://github.com/HelloRyj/TubeDrop/releases/download/v2.0.1/TubeDrop-CLI-2.0.1-SHA256.txt) · [桌面版 SHA256](https://github.com/HelloRyj/TubeDrop/releases/download/v2.0.1/TubeDrop-2.0.1-SHA256.txt) · [历史版本](https://github.com/HelloRyj/TubeDrop/releases)
+
+命令行版和桌面版可独立安装，也可同时使用。安装包已包含运行环境、Node 和 FFmpeg。Mac 安装包未经 Apple 公证，Windows 安装包未经商业代码签名，系统可能提示无法验证发布者。请核对来源和校验值后再安装。
 
 ## macOS 终端命令
 
-在终端输入 `tubedrop`，粘贴链接或包含一个链接的分享文案，按回车即可下载。已复制链接时直接运行 `tubedrop -c`。视频默认保存为最高可用画质的 MP4，图集默认保存全部原图，目标目录为 `~/Downloads`。下载时可按 Ctrl+C 取消。
+1. 下载上表的 **CLI 安装包** 和 **命令行版 SHA256**。两份文件都放在“下载”目录时，可在终端运行以下命令校验安装包。
+
+   ```bash
+   cd ~/Downloads
+   shasum -a 256 -c TubeDrop-CLI-2.0.1-SHA256.txt
+   ```
+
+2. 确认输出为 `TubeDrop-CLI-2.0.1-macOS-arm64.pkg: OK` 后，双击该 PKG，按提示安装。打开新终端运行 `tubedrop --version`，应显示 `TubeDrop CLI 2.0.1`。
+3. 复制一个作品链接或整段分享文案，在终端运行 `tubedrop -c`。也可以先运行 `tubedrop`，再粘贴文案并按回车。
+
+默认保存到 `~/Downloads`。视频使用最高可用画质的 MP4，抖音图集保存全部原格式图片。按 Ctrl+C 取消当前任务。
+
+### 常用命令
 
 | 用途 | 命令 |
 | --- | --- |
@@ -16,26 +38,34 @@
 | 限制最高画质并指定目录 | `tubedrop --height 1080 -o ~/Movies '链接'` |
 | 将抖音图集保存为 PNG | `tubedrop -c -f png` |
 | 只识别作品 | `tubedrop --info '链接'` |
-| 通过管道输出作品信息 | `pbpaste \| tubedrop --info --json` |
+| 只识别剪贴板中的作品并输出 JSON | `tubedrop -c --info --json` |
 | 查看全部选项 | `tubedrop --help` |
 
-链接中有 `?`、`&` 等特殊字符时请保留引号。命令行接受 `auto`、`mp4`、`mp3`、`flac`、`original`、`jpg`、`png`、`webp`。用 `-o` 指定的目录会自动创建。可用 `--proxy` 指定本次请求的代理。程序只在指定 `-c` 时主动读取剪贴板。
+将示例中的“链接”替换为实际地址，保留引号以便终端正确处理 `?` 和 `&`。每次输入一条链接。用 `-f` 选择 `auto`、`mp4`、`mp3`、`flac`、`original`、`jpg`、`png` 或 `webp`。用 `-o` 指定的目录会自动创建。可用 `--proxy` 指定本次请求的代理。程序只在指定 `-c` 时主动读取剪贴板。
+
+### 脚本调用
+
+支持通过标准输入传入分享文案。下面的命令只识别作品并返回 JSON，不会下载文件。
+
+```bash
+pbpaste | tubedrop --info --json
+```
 
 下载成功后，标准输出只包含最终文件或图集目录的绝对路径。进度和重试提示写入标准错误。使用 `--json` 时，任务结果输出单个 JSON 对象，`type` 为 `metadata`、`complete` 或 `error`。退出码 0 表示成功，1 表示操作失败，2 表示参数错误或输入为空，130 表示用户取消。
 
-命令行和桌面版分别安装。Apple Silicon Mac 可使用 `TubeDrop-CLI-2.0.1-macOS-arm64.pkg`，命令位于 `/usr/local/bin/tubedrop`，运行组件位于 `/usr/local/libexec/tubedrop`。安装包内含运行环境、Node 和 FFmpeg。无需先启动桌面版。已安装到用户目录的版本可直接用 `~/.local/bin/tubedrop`，运行 `command -v tubedrop` 可检查当前使用的路径。
+### 找不到命令或版本不对
 
-## 安装和使用
+PKG 将命令安装到 `/usr/local/bin/tubedrop`，运行组件放在 `/usr/local/libexec/tubedrop`。运行 `command -v tubedrop` 检查当前路径。如果终端找不到命令或仍使用 `~/.local/bin/tubedrop` 中的旧版本，可用 `/usr/local/bin/tubedrop --version` 直接检查刚安装的版本。
 
-本地构建的安装包位于项目目录的上一级。公开版本见 [GitHub Releases](https://github.com/HelloRyj/TubeDrop/releases)，请根据系统选择 PKG 或 EXE，并用相同版本的 SHA256 文件校验。Source code 压缩包用于开发。
+## 桌面版安装和使用
 
-**macOS** 双击 `TubeDrop-2.0.1-macOS-arm64.pkg`，按系统安装器提示安装到“应用程序”，然后打开 TubeDrop。此包针对 Apple Silicon Mac，要求 macOS 14 或更新版本。Intel Mac 需要在 Intel 环境重新构建。
+**macOS** 双击 `TubeDrop-2.0.1-macOS-arm64.pkg`，按提示安装到“应用程序”。如果下载的是 ZIP，解压后将 `TubeDrop.app` 拖入“应用程序”即可。Intel Mac 需要在 Intel 环境重新构建。
 
 **Windows** 双击 `TubeDrop-2.0.1-Windows-x64-Setup.exe`，按向导安装，完成后从开始菜单打开 TubeDrop。默认安装到当前用户的 `%LOCALAPPDATA%\Programs\TubeDrop`，无需预装 Python、Node 或 FFmpeg。卸载可通过系统“已安装的应用”或开始菜单中的卸载入口完成，用户下载的视频和设置会保留。目标系统为 Windows 10 / 11 x64。
 
-**验证边界：**Mac 包已完成测试、签名校验和安装载荷检查。Windows 安装器已在 Mac 上跨平台编译，运行组件使用官方 Windows 发行包且逐文件校验；当前没有 Windows 电脑，尚未完成 Windows 上的实际启动、下载和卸载验证。Windows 包应先在目标电脑试用。安装包尚未进行 Apple 公证或商业代码签名，外部分发可能出现系统发布者提示。
+**验证范围**　Mac 版已检查应用签名和安装内容。Windows 安装器在 Mac 上交叉构建并逐文件校验，尚未在 Windows 实机测试安装、启动、下载及卸载。详见 [测试记录](VERIFICATION.md)。
 
-使用流程：粘贴 YouTube / youtu.be / Shorts / 抖音链接 → 自动识别 → 选择视频、图片或音频格式，以及画质和保存位置 → 开始下载。下载完成后点击“打开保存目录”。取消后可能保留未完成的临时文件；重新下载不会覆盖已有视频。
+粘贴 YouTube / youtu.be / Shorts / 抖音链接，等待识别后，选择格式、画质和保存位置，点击“开始下载”。完成后可点击“打开保存目录”。取消后可能保留临时文件。重新下载不会覆盖已有视频。自 2.0.0 起不再支持 TikTok。
 
 视频和音频传输遇到暂时断线时，程序会在 1、2、4 秒后依次重试，窗口显示次数。服务器支持断点续传时，在同一次任务内继续下载，否则重新接收完整文件。手动取消后再点下载会创建新任务。图集仅重试出错的图片，所有图片完成后才保存到目标目录。
 
@@ -53,7 +83,7 @@
 
 两个平台的视频作品都可选择 **MP4 视频**、**MP3 音频 · 192 kbps** 或 **FLAC 音频**。MP4 可选画质；音频模式通过 FFmpeg 提取声音，视频画质选择自动禁用。抖音优先提取原视频的声音，避免保存成单独的背景音乐。原视频无音轨时，音频格式会提示不可用；转换不会提高原音频的音质。
 
-抖音原详情接口失败时，1.3.2 会自动改用移动分享页解析。临时游客会话仅保留在下载进程内存中，无需登录、手动验证或导入 Cookie，不读取浏览器信息，也不使用第三方解析服务。已实测公开抖音视频 MP4 / MP3 下载成功；平台仍可能返回空数据或拒绝请求，不能保证所有作品都可下载。
+抖音详情接口失败时，程序会尝试解析移动分享页。临时游客会话只保留在下载进程的内存中。程序不读取浏览器登录信息，也不使用第三方解析服务。平台要求登录、验证或拒绝访问时，部分作品可能无法下载。
 
 分享页未提供可靠的流分辨率时，仅显示“最高可用画质”，保存平台实际返回的播放流；不将请求的 1080p 当作实际画质，也不承诺 4K。无法解析时可点击识别重试。
 
@@ -94,6 +124,7 @@ Python + PySide6 / Qt Widgets；yt-dlp 解析和下载；Node / EJS 处理 YouTu
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
+python cli.py --help
 python app.py
 python -m pytest tests -q
 ```
@@ -102,7 +133,7 @@ python -m pytest tests -q
 
 ## 重建安装包
 
-macOS 构建（对应架构的 Mac）：
+macOS 桌面版请在对应架构的 Mac 上构建。安装包生成在项目目录的上一级。
 
 ```bash
 python build.py
