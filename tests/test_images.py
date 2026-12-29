@@ -70,6 +70,45 @@ def test_failed_later_image_does_not_publish_partial_gallery(tmp_path):
     assert list(folder.iterdir()) == []
 
 
+def test_gallery_retries_only_the_interrupted_photo(tmp_path, monkeypatch):
+    delays = []
+    monkeypatch.setattr('time.sleep', delays.append)
+    data = image_bytes(tmp_path)
+    broken = Response(data[:17], headers={'Content-Length': str(len(data))})
+    session = Session([Response(data), broken, Response(data)])
+    second = CLEAN + '&page=2'
+    info = {'images': [{'urls': [CLEAN]}, {'urls': [second]}]}
+    result = download_gallery(info, tmp_path, 'original', session=session)
+    assert [url for url, _ in session.calls] == [CLEAN, second, second]
+    assert broken.closed and delays == [1]
+    assert [Path(p).read_bytes() for p in result['paths']] == [data, data]
+
+
+@pytest.mark.parametrize(('status', 'attempts'), [(503, 3), (403, 1), (429, 1)])
+def test_single_image_failures_are_bounded(tmp_path, monkeypatch, status, attempts):
+    monkeypatch.setattr('time.sleep', lambda _: None)
+    session = Session([Response(status=status) for _ in range(attempts)])
+    with pytest.raises(ValueError, match='未保存'):
+        download_gallery({'images': [{'urls': [CLEAN]}]}, tmp_path, 'original', session=session)
+    assert len(session.calls) == attempts and not list(tmp_path.iterdir())
+
+
+def test_image_retry_never_returns_to_failed_permanent_source(tmp_path, monkeypatch):
+    monkeypatch.setattr('time.sleep', lambda _: None)
+    alternate = CLEAN + '&alternate=1'
+    session = Session([Response(status=404), Response(status=502), Response(image_bytes(tmp_path))])
+    download_gallery({'images': [{'urls': [CLEAN, alternate]}]}, tmp_path, 'png', session=session)
+    assert [url for url, _ in session.calls] == [CLEAN, alternate, alternate]
+
+
+def test_rate_limit_does_not_trigger_more_requests(tmp_path):
+    session = Session([Response(status=429)])
+    info = {'images': [{'urls': [CLEAN, CLEAN + '&alternate=1']}]}
+    with pytest.raises(ValueError, match='未保存'):
+        download_gallery(info, tmp_path, 'png', session=session)
+    assert len(session.calls) == 1
+
+
 def test_redirect_to_private_address_is_rejected_and_response_closed(tmp_path):
     response = Response(status=302, headers={'Location': 'http://127.0.0.1/private'})
     session = Session([response])

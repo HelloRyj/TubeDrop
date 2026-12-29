@@ -54,6 +54,10 @@ def test_invalid_quality_rejected():
 def test_network_error_is_actionable():
     assert '网络' in human_error('Unable to download webpage: timed out')
     assert '登录' in human_error('Sign in to confirm you’re not a bot')
+    assert '网络' in human_error('curl: (28) Operation too slow. Giving up after 2 retries')
+    assert '证书' in human_error('SSL: CERTIFICATE_VERIFY_FAILED')
+    assert '网络' in human_error('HTTP Error 503: Service Unavailable')
+    assert '网络' in human_error('7694030200000001125: Connection timed out')
 
 
 @pytest.mark.parametrize('raw', [

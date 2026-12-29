@@ -1,4 +1,7 @@
+from unittest.mock import Mock
+
 import pytest
+from curl_cffi.requests import exceptions
 
 from core import thumbnail_url_allowed
 from worker import resolve_video_url
@@ -16,12 +19,54 @@ class Response:
 
     def raise_for_status(self):
         if self.status_code >= 400:
-            raise RuntimeError('HTTP error')
+            raise exceptions.HTTPError('HTTP error', response=self)
 
 
 def test_short_link_resolves_to_douyin_video():
     responses = iter([Response(302, 'https://v.douyin.com/EFg5678/'), Response(302, VIDEO + '?tracking=1')])
     assert resolve_video_url('https://v.douyin.com/ABc1234/', fetch=lambda *_: next(responses)) == VIDEO
+
+
+def test_short_link_recovers_from_timeout_and_gateway_error(monkeypatch):
+    delays = []
+    monkeypatch.setattr('time.sleep', delays.append)
+    gateway = Response(502)
+    gateway.close = Mock()
+    fetch = Mock(side_effect=[exceptions.Timeout('timed out'), gateway, Response(302, VIDEO)])
+    assert resolve_video_url('https://v.douyin.com/ABc1234/', fetch=fetch) == VIDEO
+    assert delays == [1, 2]
+    gateway.close.assert_called_once()
+
+
+@pytest.mark.parametrize(('failure', 'attempts'), [
+    (exceptions.CertificateVerifyError('certificate verify failed'), 1),
+    (exceptions.HTTPError('403', response=Response(403)), 1),
+    (exceptions.HTTPError('429', response=Response(429)), 1),
+    (exceptions.Timeout('timed out'), 3),
+])
+def test_short_link_retry_limit(monkeypatch, failure, attempts):
+    monkeypatch.setattr('time.sleep', lambda _: None)
+    fetch = Mock(side_effect=failure)
+    with pytest.raises(type(failure)):
+        resolve_video_url('https://v.douyin.com/ABc1234/', fetch=fetch)
+    assert fetch.call_count == attempts
+
+
+def test_redirect_does_not_refresh_retry_budget(monkeypatch):
+    monkeypatch.setattr('time.sleep', lambda _: None)
+    fetch = Mock(side_effect=[exceptions.Timeout('timeout'), Response(302, '/EFg5678/'),
+                              exceptions.Timeout('timeout'), exceptions.Timeout('timeout')])
+    with pytest.raises(exceptions.Timeout):
+        resolve_video_url('https://v.douyin.com/ABc1234/', fetch=fetch)
+    assert [call.args[0] for call in fetch.call_args_list] == (
+        ['https://v.douyin.com/ABc1234/'] * 2 + ['https://v.douyin.com/EFg5678/'] * 2)
+
+
+def test_invalid_proxy_rejected_before_request():
+    fetch = Mock()
+    with pytest.raises(ValueError, match='代理'):
+        resolve_video_url('https://v.douyin.com/ABc1234/', proxy='badproxy', fetch=fetch)
+    fetch.assert_not_called()
 
 
 @pytest.mark.parametrize('redirect', [

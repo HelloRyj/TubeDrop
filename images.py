@@ -5,10 +5,12 @@ import shutil
 import tempfile
 import time
 import uuid
+from contextlib import nullcontext
 from pathlib import Path
 from urllib.parse import urljoin
 
 from douyin import IMAGE_HOSTS, MOBILE_UA, media_url_allowed
+from network_retry import is_transient, retry_delay
 
 IMAGE_FORMATS = {'original', 'jpg', 'png', 'webp'}
 MAX_IMAGE_BYTES = 64 * 1024 * 1024
@@ -16,6 +18,7 @@ MAX_IMAGE_PIXELS = 40_000_000
 
 
 def fetch_image(session, url: str, destination: Path, proxy: str, progress=None):
+    from curl_cffi.requests.exceptions import HTTPError, IncompleteRead
     started = time.monotonic()
     for _ in range(5):
         if not media_url_allowed(url, IMAGE_HOSTS):
@@ -27,7 +30,7 @@ def fetch_image(session, url: str, destination: Path, proxy: str, progress=None)
                 url = urljoin(url, response.headers.get('Location') or '')
                 continue
             if response.status_code != 200:
-                raise ValueError(f'图片服务器返回 {response.status_code}。')
+                raise HTTPError(f'HTTP Error {response.status_code}', response=response)
             total = int(response.headers.get('Content-Length') or 0)
             if total > MAX_IMAGE_BYTES:
                 raise ValueError('图片超过 64 MB 安全上限。')
@@ -41,7 +44,7 @@ def fetch_image(session, url: str, destination: Path, proxy: str, progress=None)
                     if progress:
                         progress(size, total)
             if size == 0 or (total and total != size):
-                raise ValueError('图片文件不完整。')
+                raise IncompleteRead('图片文件不完整。')
             return
         finally:
             response.close()
@@ -106,16 +109,14 @@ def download_gallery(info: dict, folder: Path, output_format: str, proxy: str = 
     photos = info.get('images') or []
     if not photos or len(photos) > 200:
         raise ValueError('未找到有效图片列表。')
-    if session is None:
-        with requests.Session(impersonate='safari_ios', headers={
-                'User-Agent': MOBILE_UA, 'Referer': 'https://www.douyin.com/'}) as guest:
-            return download_gallery(info, folder, output_format, proxy, emit, session=guest)
+    guest = nullcontext(session) if session is not None else requests.Session(
+        impersonate='safari_ios', headers={'User-Agent': MOBILE_UA, 'Referer': 'https://www.douyin.com/'})
     name = sanitize_filename(str(info.get('title') or '抖音图集'), restricted=False)
     name = name.encode('utf-8')[:120].decode('utf-8', errors='ignore')
     identity = sanitize_filename(str(info.get('id') or 'images'), restricted=True)[:25]
     target = folder / f'{name} [{identity}]-{uuid.uuid4().hex[:8]}'
     names = []
-    with tempfile.TemporaryDirectory(prefix='.TubeDrop-', dir=folder) as staging:
+    with guest as client, tempfile.TemporaryDirectory(prefix='.TubeDrop-', dir=folder) as staging:
         staging = Path(staging)
         for index, photo in enumerate(photos):
             source = staging / 'source.part'
@@ -128,15 +129,27 @@ def download_gallery(info: dict, folder: Path, output_format: str, proxy: str = 
                     emit('progress', phase='images', percent=(index + fraction) / len(photos) * 100,
                          image_index=index + 1, image_count=len(photos))
                     last_emit = now
-            for url in photo['urls'][:3]:
+            # 优先切换同一张图的来源。单个地址也能恢复，最多三次请求。
+            urls = photo['urls'][:3]
+            for attempt in range(3):
+                url = urls.pop(0)
                 try:
-                    fetch_image(session, url, source, proxy, progress)
+                    fetch_image(client, url, source, proxy, progress)
                     saved = save_image(source, staging / f'{index + 1:03d}', output_format)
                     break
-                except (ValueError, requests.exceptions.RequestException):
-                    source.unlink(missing_ok=True)
-            else:
-                raise ValueError(f'第 {index + 1} 张图片下载失败，未保存不完整图集。请重试。')
+                except requests.exceptions.SSLError:
+                    raise
+                except (ValueError, requests.exceptions.RequestException) as error:
+                    temporary = isinstance(error, requests.exceptions.RequestException) and is_transient(error)
+                    if temporary:
+                        urls.append(url)
+                    elif (isinstance(error, requests.exceptions.HTTPError)
+                          and error.response is not None and error.response.status_code in {401, 403, 429}):
+                        raise ValueError('图片服务器限制访问，未保存不完整图集。请稍后重试。') from error
+                    if attempt == 2 or not urls:
+                        raise ValueError(f'第 {index + 1} 张图片下载失败，未保存不完整图集。请重试。') from error
+                    if temporary:
+                        time.sleep(retry_delay(attempt, emit))
             names.append(saved.name)
             source.unlink(missing_ok=True)
             emit('progress', phase='images', percent=(index + 1) / len(photos) * 100,

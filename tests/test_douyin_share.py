@@ -1,4 +1,5 @@
 import json
+from unittest.mock import Mock
 
 import pytest
 import yt_dlp
@@ -67,6 +68,11 @@ class Response:
     def iter_content(self):
         yield self.html.encode()
 
+    def raise_for_status(self):
+        from curl_cffi.requests.exceptions import HTTPError
+        if self.status_code >= 400:
+            raise HTTPError(f'HTTP Error {self.status_code}', response=self)
+
     def close(self):
         self.closed = True
 
@@ -96,6 +102,37 @@ def test_share_page_retries_are_bounded():
     with pytest.raises(ValueError, match='未能获取'):
         extract_share_video(URL, session=session)
     assert len(session.calls) == 4
+
+
+def test_share_timeout_reuses_guest_session_and_reports_retry(monkeypatch):
+    from curl_cffi.requests.exceptions import Timeout
+    waits, events = [], []
+    monkeypatch.setattr('time.sleep', waits.append)
+    session = Mock()
+    session.get.side_effect = [Timeout('timed out'), Response(page())]
+    info = extract_share_video(URL, session=session, emit=lambda kind, **kw: events.append(kind))
+    assert info['id'] == VIDEO_ID
+    assert waits == [1] and events == ['retry']
+
+
+def test_share_certificate_failure_stops_immediately():
+    from curl_cffi.requests.exceptions import CertificateVerifyError
+    session = Mock()
+    session.get.side_effect = CertificateVerifyError('certificate verify failed')
+    with pytest.raises(CertificateVerifyError):
+        extract_share_video(URL, session=session)
+    assert session.get.call_count == 1
+
+
+def test_busy_share_host_closes_each_response_before_switch(monkeypatch):
+    first, second = Response(''), Response('')
+    first.status_code = second.status_code = 503
+    session = Session([first, second, Response(page())])
+    waits = []
+    monkeypatch.setattr('time.sleep', waits.append)
+    assert extract_share_video(URL, session=session)['id'] == VIDEO_ID
+    assert waits == [1, 2] and first.closed and second.closed
+    assert session.calls[2][0].startswith('https://www.iesdouyin.com/')
 
 
 def test_share_page_does_not_follow_redirects():

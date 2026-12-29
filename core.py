@@ -141,10 +141,14 @@ def human_error(message: str, platform: str = 'YouTube') -> str:
         return '抖音解析未成功，可能是接口变化或访问限制。请稍后重试。'
     if any(word in lower for word in ('sign in', 'private video', 'age-restricted', 'members-only')):
         return '此视频要求登录或访问权限，当前版本无法下载。可尝试其他公开视频。'
-    if any(word in lower for word in ('timed out', 'timeout', 'network', 'proxy', 'connection', 'resolve')):
-        return f'网络连接失败，请检查是否能访问 {platform}，或配置代理后重试。'
-    if any(word in lower for word in ('403', '429', 'bot', 'ip address is blocked')):
+    if 'certificate' in lower or 'curl: (60)' in lower:
+        return '无法验证服务器证书，请检查系统时间和代理设置后重试。'
+    if re.search(r'\b(?:401|403|429|bot)\b', lower) or 'ip address is blocked' in lower:
         return f'{platform} 暂时限制了访问，请稍后重试或更换网络。'
+    if re.search(r'http error (?:408|5\d\d)\b', lower) or any(word in lower for word in (
+            'timed out', 'timeout', 'network', 'proxy', 'connection', 'resolve',
+            'operation too slow', 'incomplete read', 'giving up after')):
+        return f'网络连接失败，请检查是否能访问 {platform}，或配置代理后重试。'
     if any(word in lower for word in ('unavailable', 'removed', 'not available')):
         return '视频不可用、已删除或受到地区限制，请尝试其他链接。'
     if 'requested format' in lower:

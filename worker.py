@@ -8,6 +8,8 @@ import re
 import sys
 import time
 import uuid
+from contextlib import closing
+from functools import partial
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
@@ -15,6 +17,7 @@ from core import (available_heights, dependency_options, format_selector, human_
                   is_share_short_url, normalize_url, platform_name)
 from douyin import extract_share_video
 from images import IMAGE_FORMATS, download_gallery
+from network_retry import is_transient, retry_delay
 
 
 def lossless_codec(codec: str | None) -> bool:
@@ -48,35 +51,46 @@ class QuietLogger:
 
 def resolve_video_url(url: str, proxy: str = '', fetch=None) -> str:
     url = normalize_url(url)
+    if proxy:
+        parts = urlsplit(proxy)
+        if parts.scheme not in {'http', 'https', 'socks5', 'socks5h'} or not parts.hostname:
+            raise ValueError('代理格式无效，例如 http://127.0.0.1:7890。')
     if not is_share_short_url(url):
         return url
+    from curl_cffi import requests
     platform = platform_name(url)
     if fetch is None:
-        from curl_cffi import requests
         def fetch(address):
             response = requests.head(address, allow_redirects=False, impersonate='chrome',
-                                     proxy=proxy or None, timeout=20)
+                                     proxy=proxy or None, timeout=10)
             if response.status_code in {403, 405}:
                 response.close()
                 response = requests.get(address, allow_redirects=False, impersonate='chrome',
-                                        proxy=proxy or None, timeout=20, stream=True)
+                                        proxy=proxy or None, timeout=10, stream=True)
             return response
     # 逐跳校验，禁止短链接带我们访问其他平台、用户主页或内网地址。
+    retries = 0
     for _ in range(5):
-        response = fetch(url)
-        try:
-            response.raise_for_status()
-            location = response.headers.get('Location')
-            if response.status_code not in {301, 302, 303, 307, 308} or not location:
-                raise ValueError(f'{platform} 短链接未能跳转到视频，请复制完整视频链接后重试。')
+        # 整条跳转链共用两次重试，避免每跳重新计数。
+        while True:
             try:
-                destination = normalize_url(urljoin(url, location))
-            except ValueError:
-                raise ValueError(f'{platform} 短链接跳转目标无效，请复制完整视频链接后重试。') from None
-            if platform_name(destination) != platform:
-                raise ValueError(f'{platform} 短链接跳转到其他网站，已停止识别。')
-        finally:
-            response.close()
+                with closing(fetch(url)) as response:
+                    response.raise_for_status()
+                    location = response.headers.get('Location')
+                    if response.status_code not in {301, 302, 303, 307, 308} or not location:
+                        raise ValueError(f'{platform} 短链接未能跳转到视频，请复制完整视频链接后重试。')
+                break
+            except requests.exceptions.RequestException as error:
+                if retries >= 2 or not is_transient(error):
+                    raise
+                time.sleep(retry_delay(retries, emit))
+                retries += 1
+        try:
+            destination = normalize_url(urljoin(url, location))
+        except ValueError:
+            raise ValueError(f'{platform} 短链接跳转目标无效，请复制完整视频链接后重试。') from None
+        if platform_name(destination) != platform:
+            raise ValueError(f'{platform} 短链接跳转到其他网站，已停止识别。')
         if not is_share_short_url(destination):
             return destination
         url = destination
@@ -143,7 +157,7 @@ def extract_video_info(ydl, url: str, proxy: str = '') -> dict:
     from yt_dlp.utils import DownloadError
     platform = platform_name(url)
     if platform == '抖音' and '/note/' in url:
-        return extract_share_video(url, proxy)
+        return extract_share_video(url, proxy, emit)
     try:
         raw = ydl.extract_info(url, download=False, process=False)
         info = original_video_formats(raw, platform)
@@ -151,7 +165,7 @@ def extract_video_info(ydl, url: str, proxy: str = '') -> dict:
         if platform != '抖音':
             raise
         # 旧详情接口失效时改用公开分享页，继续复用原有下载及格式转换。
-        raw = extract_share_video(url, proxy)
+        raw = extract_share_video(url, proxy, emit)
         if raw.get('media_type') == 'images':
             return raw
         info = original_video_formats(raw, platform)
@@ -159,16 +173,16 @@ def extract_video_info(ydl, url: str, proxy: str = '') -> dict:
 
 
 def base_options(proxy: str = '') -> dict:
+    delay = partial(retry_delay, emit=emit)
     options = {
         'quiet': True, 'no_warnings': False, 'logger': QuietLogger(),
-        'noplaylist': True, 'socket_timeout': 20, 'retries': 2,
+        'noplaylist': True, 'socket_timeout': 20, 'retries': 3,
+        'continuedl': True, 'fragment_retries': 3, 'skip_unavailable_fragments': False,
+        'retry_sleep_functions': {'http': delay, 'fragment': delay, 'extractor': delay},
         'extractor_retries': 2, 'cachedir': False,
         **dependency_options(),
     }
     if proxy:
-        parts = urlsplit(proxy)
-        if parts.scheme not in {'http', 'https', 'socks5', 'socks5h'} or not parts.hostname:
-            raise ValueError('代理格式无效，例如 http://127.0.0.1:7890。')
         options['proxy'] = proxy
     return options
 
@@ -225,13 +239,12 @@ def run(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     platform = '视频平台'
     try:
-        url = normalize_url(args.url)
+        url = resolve_video_url(args.url, args.proxy)
         platform = platform_name(url)
         import yt_dlp
         from yt_dlp.postprocessor import PostProcessor
 
         options = base_options(args.proxy)
-        url = resolve_video_url(url, args.proxy)
         if args.action == 'identify':
             with yt_dlp.YoutubeDL(options) as ydl:
                 info = extract_video_info(ydl, url, args.proxy)

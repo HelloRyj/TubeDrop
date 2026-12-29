@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import json
 import re
+import time
+from contextlib import closing, nullcontext
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from core import normalize_url, platform_name
+from network_retry import is_transient, retry_delay
 
 MOBILE_UA = ('Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) '
              'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 '
@@ -117,43 +119,41 @@ def parse_share_page(html: str, video_id: str) -> dict:
         raise ValueError('分享页未返回有效的作品数据。') from None
 
 
-def extract_share_video(url: str, proxy: str = '', *, session=None) -> dict:
-    url = normalize_url(url)
-    if platform_name(url) != '抖音':
-        raise ValueError('请使用抖音完整视频链接。')
+def extract_share_video(url: str, proxy: str = '', emit=None, *, session=None) -> dict:
+    """使用入口已解析的抖音作品链接，两个公开分享站点共用临时会话。"""
+    from curl_cffi import requests
     video_id = urlsplit(url).path.rsplit('/', 1)[-1]
     kind = 'note' if '/note/' in url else 'video'
-    if session is None:
-        from curl_cffi import requests
-        with requests.Session(impersonate='safari_ios', headers={'User-Agent': MOBILE_UA}) as guest:
-            return extract_share_video(url, proxy, session=guest)
-    from curl_cffi.requests.exceptions import RequestException
-    for host in ('www.douyin.com', 'www.iesdouyin.com'):
-        # 首次访问可能只下发游客会话，第二次沿用此会话才能取得作品数据。
-        for _ in range(2):
-            response = None
+    guest = nullcontext(session) if session is not None else requests.Session(
+        impersonate='safari_ios', headers={'User-Agent': MOBILE_UA})
+    with guest as client:
+        # 第一次访问可能只下发游客会话。保留每个站点最多两次的上限。
+        hosts = ('www.douyin.com', 'www.douyin.com', 'www.iesdouyin.com', 'www.iesdouyin.com')
+        for attempt, host in enumerate(hosts):
             try:
-                response = session.get(f'https://{host}/share/{kind}/{video_id}/',
-                                       proxy=proxy or None, timeout=20, stream=True,
-                                       allow_redirects=False)
-                if response.status_code != 200:
-                    continue
-                body = bytearray()
-                for chunk in response.iter_content():
-                    body.extend(chunk)
-                    if len(body) > MAX_PAGE_BYTES:
-                        raise ValueError('分享页数据过大。')
-                html = body.decode('utf-8', errors='replace')
-                try:
-                    return parse_share_page(html, video_id)
-                except ValueError:
-                    # video/modal_id 链接可能实际指向 note 作品，尝试另一公开路由。
-                    if 'window._ROUTER_DATA' in html:
-                        kind = 'note' if kind == 'video' else 'video'
-                    raise
-            except (ValueError, RequestException):
+                with closing(client.get(f'https://{host}/share/{kind}/{video_id}/',
+                                        proxy=proxy or None, timeout=20, stream=True,
+                                        allow_redirects=False)) as response:
+                    response.raise_for_status()
+                    if response.status_code != 200:
+                        continue
+                    body = bytearray()
+                    for chunk in response.iter_content():
+                        body.extend(chunk)
+                        if len(body) > MAX_PAGE_BYTES:
+                            raise ValueError('分享页数据过大。')
+            except ValueError:
                 continue
-            finally:
-                if response is not None:
-                    response.close()
+            except requests.exceptions.RequestException as error:
+                if attempt + 1 == len(hosts) or not is_transient(error):
+                    raise
+                time.sleep(retry_delay(attempt, emit))
+                continue
+            html = body.decode('utf-8', errors='replace')
+            try:
+                return parse_share_page(html, video_id)
+            except ValueError:
+                # video/modal_id 链接可能实际指向 note 作品，尝试另一公开路由。
+                if 'window._ROUTER_DATA' in html:
+                    kind = 'note' if kind == 'video' else 'video'
     raise ValueError('未能获取抖音作品的播放地址，可能是解析接口变化、网络限制或作品不可用。请稍后重试。')

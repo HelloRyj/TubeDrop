@@ -90,6 +90,27 @@ def test_invalid_link_is_actionable_without_starting_worker(window):
     assert not window.download_btn.isEnabled()
 
 
+def test_retry_feedback_keeps_download_progress(window):
+    window.progress.setValue(65)
+    window.handle_event({'type': 'retry', 'attempt': 2, 'delay': 2})
+    assert '重试' in window.status.text() and '2' in window.status.text()
+    assert window.progress.value() == 65 and not window.terminal_event
+
+
+def test_identify_timeout_is_not_shown_as_user_cancellation(window, tmp_path):
+    import sys
+    script = tmp_path / 'waiting.py'
+    script.write_text('import time\ntime.sleep(90)\n')
+    window.worker_command = lambda action, url: (sys.executable, [str(script)])
+    window.url_edit.setText('https://youtu.be/BaW_jenozKc')
+    window.identify()
+    wait_until(lambda: window.process.processId() != 0)
+    window.identify_timeout()
+    wait_until(lambda: not window.is_busy())
+    assert '超时' in window.video_title.text() and '超时' in window.status.text()
+    assert window.identify_btn.isEnabled()
+
+
 def test_changing_url_invalidates_previous_video(window):
     window.url_edit.setText('https://youtu.be/BaW_jenozKc')
     window.auto_timer.stop()

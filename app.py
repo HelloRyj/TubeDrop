@@ -146,25 +146,21 @@ class Window(QMainWindow):
         self.auto_timer.start()
 
     def auto_identify(self):
-        if not self.is_busy():
-            try:
-                normalize_url(self.url_edit.text())
-            except ValueError:
-                return
-            self.identify()
+        self.identify(automatic=True)
 
     def paste(self):
         self.url_edit.setText(QApplication.clipboard().text().strip())
         self.identify()
 
-    def identify(self):
+    def identify(self, *, automatic=False):
         if self.is_busy():
             return
         self.auto_timer.stop()
         try:
             url = normalize_url(self.url_edit.text())
         except ValueError as error:
-            self.show_status(str(error), error=True)
+            if not automatic:
+                self.show_status(str(error), error=True)
             return
         self.video = None
         self.identified_url = url
@@ -239,6 +235,8 @@ class Window(QMainWindow):
             self.progress.setValue(0)
             self.show_status('识别完成。选择格式和保存位置，然后开始下载。')
             self.load_thumbnail(self.video.get('thumbnail'))
+        elif kind == 'retry':
+            self.show_status(f"连接暂时中断，{event['delay']} 秒后进行第 {event['attempt']} 次重试…")
         elif kind == 'progress':
             percent = event.get('percent')
             if percent is None:
@@ -365,8 +363,13 @@ class Window(QMainWindow):
         self.stop_process(hard=True)
 
     def identify_timeout(self):
-        if self.process:
+        if self.process and not self.terminal_event:
+            self.terminal_event = True
             self.cancel()
+            self.progress.setRange(0, 100)
+            self.progress.setValue(0)
+            self.video_title.setText('识别超时')
+            self.video_detail.setText('网络恢复后，可点击“识别作品”重试。')
             self.show_status('识别超时，请检查网络或代理设置后重试。', error=True)
 
     def process_error(self, error):
@@ -384,10 +387,9 @@ class Window(QMainWindow):
             process.deleteLater()
         self.set_busy(False)
         self.progress.setRange(0, 100)
-        if self.cancelled:
+        if self.cancelled and not self.terminal_event:
             self.progress.setValue(0)
-            if '超时' not in self.status.text():
-                self.show_status('已取消。未完成的临时文件可能保留在保存目录，可重新开始。')
+            self.show_status('已取消。未完成的临时文件可能保留在保存目录，可重新开始。')
             if self.video is None:
                 self.video_title.setText('识别已取消')
                 self.video_detail.setText('可重新粘贴链接，或点击“识别作品”。')
