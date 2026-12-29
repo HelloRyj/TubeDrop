@@ -1,28 +1,24 @@
-# TubeDrop 2.0.0
+# TubeDrop 2.0.1
 
 简约 iOS 风格的 YouTube / 抖音 桌面下载工具。粘贴链接，自动识别视频或抖音图文，选择格式和目录后保存。视频支持 MP4，音频支持 MP3 / FLAC，抖音图片支持原格式 / JPG / PNG / WebP。视频下载不设置速度上限或人为等待。
 
-2.0.0 已按要求移除 TikTok 链接识别和下载；完整链接、分享短链接和分享文案均会拒绝。升级不影响已下载文件和保存目录。
+从 2.0.0 起已移除 TikTok 链接识别和下载。升级不影响已下载文件和保存目录。
 
 ## 安装和使用
 
-前往 [v2.0.0 下载页面](https://github.com/HelloRyj/TubeDrop/releases/tag/v2.0.0) 获取安装包，或直接选择：
+本地构建的安装包位于项目目录的上一级。公开版本见 [GitHub Releases](https://github.com/HelloRyj/TubeDrop/releases)，请根据系统选择 PKG 或 EXE，并用相同版本的 SHA256 文件校验。Source code 压缩包用于开发。
 
-- [macOS Apple Silicon 安装包](https://github.com/HelloRyj/TubeDrop/releases/download/v2.0.0/TubeDrop-2.0.0-macOS-arm64.pkg)
-- [Windows x64 安装包](https://github.com/HelloRyj/TubeDrop/releases/download/v2.0.0/TubeDrop-2.0.0-Windows-x64-Setup.exe)
-- [SHA256 校验文件](https://github.com/HelloRyj/TubeDrop/releases/download/v2.0.0/TubeDrop-2.0.0-SHA256.txt)
+**macOS** 双击 `TubeDrop-2.0.1-macOS-arm64.pkg`，按系统安装器提示安装到“应用程序”，然后打开 TubeDrop。此包针对 Apple Silicon Mac，要求 macOS 14 或更新版本。Intel Mac 需要在 Intel 环境重新构建。
 
-Release 中自动生成的 Source code 压缩包用于开发，请使用上面的 PKG / EXE 安装程序。
-
-**macOS：**双击 `TubeDrop-2.0.0-macOS-arm64.pkg`，按系统安装器提示安装到“应用程序”，然后打开 TubeDrop。此包针对 Apple Silicon Mac，要求 macOS 14 或更新版本；Intel Mac 需要在 Intel 环境重新构建。
-
-**Windows：**双击 `TubeDrop-2.0.0-Windows-x64-Setup.exe`，按向导安装，完成后从开始菜单打开 TubeDrop。默认安装到当前用户的 `%LOCALAPPDATA%\Programs\TubeDrop`，无需预装 Python、Node 或 FFmpeg。卸载可通过系统“已安装的应用”或开始菜单中的卸载入口完成，用户下载的视频和设置会保留。目标系统为 Windows 10 / 11 x64。
+**Windows** 双击 `TubeDrop-2.0.1-Windows-x64-Setup.exe`，按向导安装，完成后从开始菜单打开 TubeDrop。默认安装到当前用户的 `%LOCALAPPDATA%\Programs\TubeDrop`，无需预装 Python、Node 或 FFmpeg。卸载可通过系统“已安装的应用”或开始菜单中的卸载入口完成，用户下载的视频和设置会保留。目标系统为 Windows 10 / 11 x64。
 
 **验证边界：**Mac 包已完成测试、签名校验和安装载荷检查。Windows 安装器已在 Mac 上跨平台编译，运行组件使用官方 Windows 发行包且逐文件校验；当前没有 Windows 电脑，尚未完成 Windows 上的实际启动、下载和卸载验证。Windows 包应先在目标电脑试用。安装包尚未进行 Apple 公证或商业代码签名，外部分发可能出现系统发布者提示。
 
 使用流程：粘贴 YouTube / youtu.be / Shorts / 抖音链接 → 自动识别 → 选择视频、图片或音频格式，以及画质和保存位置 → 开始下载。下载完成后点击“打开保存目录”。取消后可能保留未完成的临时文件；重新下载不会覆盖已有视频。
 
-无法连接视频平台时，可输入自己的 HTTP 或 SOCKS5 代理地址，例如 `http://127.0.0.1:7890`。代理不保存。需要访问权限或人机验证的视频可能无法下载；当前版本不支持直播、播放列表或个人主页批量下载，也不会读取浏览器登录信息。
+视频和音频传输遇到暂时断线时，程序会在 1、2、4 秒后依次重试，窗口显示次数。服务器支持断点续传时，在同一次任务内继续下载，否则重新接收完整文件。手动取消后再点下载会创建新任务。图集仅重试出错的图片，所有图片完成后才保存到目标目录。
+
+无法连接视频平台时，可输入自己的 HTTP 或 SOCKS5 代理地址，例如 `http://127.0.0.1:7890`。代理不保存。需要访问权限或人机验证的视频可能无法下载。当前版本不支持直播、播放列表或个人主页批量下载，也不会读取浏览器登录信息。
 
 ## 界面预览
 
